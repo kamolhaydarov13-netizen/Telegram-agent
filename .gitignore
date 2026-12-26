@@ -1,0 +1,8 @@
+.env
+.venv/
+data/
+*.session
+*.session-journal
+credentials.json
+__pycache__/
+google_apps_script.gs

@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kanal agenti</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>📡 Telegram kanal agenti</h1>
+  <nav id="nav">
+    <button data-t="dash" class="on">Panel</button>
+    <button data-t="channels">Kanallar</button>
+    <button data-t="posts">Postlar</button>
+    <button data-t="ai">AI hisobot</button>
+  </nav>
+  <div class="row">
+    <button class="btn" id="syncAll">🔄 Hammasini yangilash</button>
+    <button class="btn sec" id="exportBtn">📊 Sheets ga yozish</button>
+    <a id="sheetLink" class="btn sec hidden" target="_blank">Jadval ↗</a>
+    <button class="btn bad" id="logout">Chiqish</button>
+  </div>
+</header>
+<main>
+  <div id="progress" class="progress hidden"></div>
+
+  <section id="t-dash">
+    <div class="card"><div class="grid" id="stats"></div></div>
+    <div class="card"><h3 style="margin-top:0">Ulanishlar</h3><div id="conn"></div>
+      <div id="tgLogin" class="hidden" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px">
+        <b>Telegram akkauntga kirish</b> <span class="muted">(kanallarni o'qish uchun, bir marta)</span>
+        <form class="row" id="tgPhoneF" style="margin-top:8px"><input id="tgPhone" placeholder="+998901234567"><button class="btn">Kod yuborish</button></form>
+        <form class="row hidden" id="tgCodeF" style="margin-top:8px"><input id="tgCode" placeholder="Telegram ilovasiga kelgan kod" autocomplete="one-time-code"><button class="btn">Kirish</button></form>
+        <form class="row hidden" id="tgPassF" style="margin-top:8px"><input id="tgPass" type="password" placeholder="2FA (ikki bosqichli) parol"><button class="btn">Tasdiqlash</button></form>
+      </div></div>
+    <div class="card"><h3 style="margin-top:0">Oxirgi yangilash</h3><div id="lastRun" class="muted">—</div></div>
+  </section>
+
+  <section id="t-channels" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">Kanal qo'shish</h3>
+      <form class="row" id="addForm">
+        <input id="ref" placeholder="@kanal, https://t.me/kanal yoki yopiq kanal: https://t.me/+AbCd...">
+        <button class="btn">Qo'shish va yuklash</button>
+        <button type="button" class="btn sec" id="mineBtn">📂 Akkauntdagi kanallar</button>
+      </form>
+      <div id="mine" class="tbl" style="margin-top:12px"></div>
+    </div>
+    <div class="card tbl"><table><thead><tr><th>Kanal</th><th>Turi</th><th>Obunachilar</th><th>Postlar</th><th>Yangilangan</th><th></th></tr></thead><tbody id="chList"></tbody></table></div>
+  </section>
+
+  <section id="t-posts" class="hidden">
+    <div class="card row">
+      <select id="pCh"><option value="">Barcha kanallar</option></select>
+      <input id="pQ" placeholder="Qidirish: matn, hashtag, AI mavzu...">
+      <select id="pOrder"><option value="date">Yangilari</option><option value="views">Ko'p ko'rilgan</option><option value="reactions">Ko'p reaksiya</option></select>
+      <span id="pTotal" class="muted"></span>
+    </div>
+    <div class="card" id="pList"></div>
+    <div class="row" style="justify-content:center"><button class="btn sec" id="pPrev">← Oldingi</button><span id="pPage"></span><button class="btn sec" id="pNext">Keyingi →</button></div>
+  </section>
+
+  <section id="t-ai" class="hidden">
+    <div class="card">
+      <h3 style="margin-top:0">AI tahliliy hisobot</h3>
+      <div class="row">
+        <select id="rCh"><option value="">Umumiy (barcha kanallar)</option></select>
+        <button class="btn" id="repBtn">🧾 Hisobot tayyorlash</button>
+        <button class="btn sec" id="clsBtn">🏷 Postlarni AI bilan tasniflash</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">Savol bering</h3>
+      <form class="row" id="askForm"><input id="askQ" placeholder="Masalan: oxirgi oyda qaysi mavzular ko'p yozildi?"><button class="btn">Yuborish</button></form>
+      <div id="answer" class="report" style="margin-top:12px"></div>
+    </div>
+    <div id="reports"></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const md = s => esc(s).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/^#{1,6}\s*(.+)$/gm,'<b>$1</b>').replace(/^\s*[\*\-]\s+/gm,'• ');
+const fmt = n => (n ?? 0).toLocaleString('ru-RU');
+function toast(m){const t=$('toast');t.textContent=m;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',5000)}
+async function api(path, opts={}){
+  const r = await fetch(path, {headers:{'Content-Type':'application/json'}, ...opts, body: opts.body ? JSON.stringify(opts.body) : undefined});
+  if (r.status === 401) { location = '/login'; throw new Error('auth'); }
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(d.detail || ('Xato ' + r.status));
+  return d;
+}
+async function busy(btn, fn){btn.disabled=true;try{await fn()}catch(e){toast('❌ '+e.message)}finally{btn.disabled=false}}
+
+// tabs
+let tab='dash';
+$('nav').onclick = e => { const b=e.target.closest('button'); if(!b) return;
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  tab=b.dataset.t; document.querySelectorAll('main>section').forEach(s=>s.classList.toggle('hidden', s.id!=='t-'+tab));
+  ({dash:loadStatus, channels:loadChannels, posts:loadPosts, ai:loadReports})[tab]();
+};
+
+// status
+let wasRunning=false;
+async function loadStatus(){
+  const s = await api('/api/status');
+  const st = s.stats;
+  $('stats').innerHTML = [['Kanallar',st.channels],['Postlar',st.posts],['Media fayllar',st.media_files],['AI tahlil',st.ai_done],['AI hisobotlar',st.reports]]
+    .map(([k,v])=>`<div class="stat"><b>${fmt(v)}</b><span>${k}</span></div>`).join('');
+  const c=(ok,label,hint)=>`<div>${ok?'<span class="ok">●</span>':'<span class="bad">●</span>'} ${label} ${ok?'':'<span class="muted">— '+hint+'</span>'}</div>`;
+  $('conn').innerHTML = c(s.telegram,'Telegram akkaunt','.env da TG_API_ID/TG_API_HASH va `python login.py`')
+    + c(s.bot,'Telegram bot','TELEGRAM_BOT_TOKEN')
+    + c(s.ai,'Gemini AI','GEMINI_API_KEY')
+    + c(s.sheets,'Google Sheets','credentials.json va GOOGLE_SHEET_URL')
+    + (s.service_email?`<div class="muted" style="margin-top:6px">Jadvalni shu manzilga «Muharrir» qilib ulashing: <code>${esc(s.service_email)}</code></div>`:'')
+    + (s.last_export?`<div class="muted">Oxirgi eksport: ${esc(s.last_export)}</div>`:'');
+  $('tgLogin').classList.toggle('hidden', s.telegram);
+  if (s.sheet_url){ $('sheetLink').href=s.sheet_url; $('sheetLink').classList.remove('hidden'); }
+  const lr=s.last_run; if(lr){ const n=Object.entries(lr.new||{}); $('lastRun').innerHTML = (n.length?n.map(([k,v])=>`${esc(k)}: +${v}`).join('<br>'):'Yangi post yo\'q') + (lr.errors||[]).map(e=>`<div class="bad">⚠️ ${esc(e)}</div>`).join(''); }
+  showProgress(s.progress);
+}
+function showProgress(p){
+  const el=$('progress');
+  if(p.running){el.classList.remove('hidden');el.textContent='⏳ '+(p.message||'Yuklanmoqda...');}
+  else el.classList.add('hidden');
+  if(wasRunning && !p.running){ toast(p.error? '⚠️ '+p.error : '✅ '+(p.message||'Tayyor')); ({channels:loadChannels,posts:loadPosts,dash:()=>{}})[tab]?.(); }
+  wasRunning=p.running;
+}
+setInterval(()=>api('/api/status').then(s=>{showProgress(s.progress); if(tab==='dash') loadStatus();}).catch(()=>{}), 4000);
+
+// channels
+let channels=[];
+async function loadChannels(){
+  channels = await api('/api/channels');
+  $('chList').innerHTML = channels.map(c=>`<tr>
+    <td><b>${esc(c.title)}</b><br><span class="muted">${c.username?'@'+esc(c.username):'ID '+c.id}</span></td>
+    <td>${c.is_private?'🔒 Yopiq':'🌐 Ochiq'}</td><td>${fmt(c.participants)}</td><td>${fmt(c.total_posts)}</td>
+    <td class="muted">${esc(c.synced_at||'—')}</td>
+    <td class="row"><button class="btn sec" onclick="syncOne(${c.id},this)">🔄</button>
+      <button class="btn sec" onclick="openPosts(${c.id})">Postlar</button>
+      <button class="btn sec" onclick="reportFor(${c.id})">🧾</button>
+      <button class="btn bad" onclick="delCh(${c.id},'${esc(c.title).replace(/'/g,'')}')">🗑</button></td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">Hali kanal yo\'q</td></tr>';
+  const opts='<option value="">Barcha kanallar</option>'+channels.map(c=>`<option value="${c.id}">${esc(c.title)}</option>`).join('');
+  const pv=$('pCh').value, rv=$('rCh').value;
+  $('pCh').innerHTML=opts; $('pCh').value=pv;
+  $('rCh').innerHTML=opts.replace('Barcha kanallar','Umumiy (barcha kanallar)'); $('rCh').value=rv;
+}
+$('addForm').onsubmit = e => { e.preventDefault(); const b=e.submitter;
+  busy(b, async()=>{ const ch=await api('/api/channels',{method:'POST',body:{ref:$('ref').value}}); $('ref').value=''; toast('✅ '+ch.title+' qo\'shildi, yuklanmoqda...'); await loadChannels(); wasRunning=true; }); };
+$('mineBtn').onclick = e => busy(e.target, async()=>{
+  const list = await api('/api/mine');
+  $('mine').innerHTML = '<table>'+list.map(c=>`<tr><td>${c.is_private?'🔒':'🌐'} ${esc(c.title)} ${c.is_group?'<span class="pill">guruh</span>':''}</td><td class="muted">${c.username?'@'+esc(c.username):''}</td>
+    <td>${c.tracked?'<span class="ok">qo\'shilgan</span>':`<button class="btn sec" onclick="addId(${c.id},this)">Qo'shish</button>`}</td></tr>`).join('')+'</table>';
+});
+window.addId=(id,b)=>busy(b,async()=>{await api('/api/channels',{method:'POST',body:{ref:String(id)}}); b.outerHTML='<span class="ok">qo\'shildi</span>'; loadChannels(); wasRunning=true;});
+window.syncOne=(id,b)=>busy(b,async()=>{await api('/api/sync',{method:'POST',body:{channel_id:id}}); toast('Yangilash boshlandi'); wasRunning=true;});
+window.delCh=async(id,t)=>{ if(!confirm(`«${t}» va uning barcha postlari o'chirilsinmi?`))return; await api('/api/channels/'+id,{method:'DELETE'}); loadChannels(); };
+window.openPosts=id=>{ $('pCh').value=id; document.querySelector('[data-t=posts]').click(); };
+window.reportFor=id=>{ document.querySelector('[data-t=ai]').click(); $('rCh').value=id; $('repBtn').click(); };
+
+// posts
+let page=0; const PER=30;
+async function loadPosts(){
+  if(!channels.length) await loadChannels();
+  const q=new URLSearchParams({q:$('pQ').value, order:$('pOrder').value, limit:PER, offset:page*PER});
+  if($('pCh').value) q.set('channel_id',$('pCh').value);
+  const d = await api('/api/posts?'+q);
+  $('pTotal').textContent = fmt(d.total)+' ta post';
+  $('pPage').textContent = `${page+1} / ${Math.max(1,Math.ceil(d.total/PER))}`;
+  $('pPrev').disabled = page===0; $('pNext').disabled = (page+1)*PER >= d.total;
+  $('pList').innerHTML = d.items.map(p=>{
+    const f = p.media_file ? '/media/'+p.media_file.split('/').map(encodeURIComponent).join('/') : null;
+    let m='';
+    if(f && /^(photo|sticker)$/.test(p.media_type)) m=`<a href="${f}" target="_blank"><img src="${f}" loading="lazy"></a>`;
+    else if(f && /^(video|gif)$/.test(p.media_type)) m=`<video src="${f}" controls preload="none"></video>`;
+    else if(f && /^(voice|audio)$/.test(p.media_type)) m=`<audio src="${f}" controls preload="none"></audio>`;
+    else if(f) m=`<a class="btn sec" href="${f}" target="_blank">📎 ${esc(p.media_type)}</a>`;
+    else if(p.media_type) m=`<span class="pill">${esc(p.media_type)}</span>`;
+    return `<div class="post">${m?'<div>'+m+'</div>':''}<div style="flex:1;min-width:0">
+      <div class="muted"><b>${esc(p.channel_title)}</b> · ${esc(p.date)} UTC · 👁 ${fmt(p.views)} · 🔁 ${fmt(p.forwards)} · ❤️ ${fmt(p.reactions)} ${esc(p.reactions_detail||'')}</div>
+      <div class="txt">${esc(p.text)||'<span class="muted">(matnsiz)</span>'}</div>
+      <div class="row" style="margin-top:6px">${p.ai_category?`<span class="pill">🏷 ${esc(p.ai_category)}</span>`:''}${p.ai_sentiment?`<span class="pill">${esc(p.ai_sentiment)}</span>`:''}
+      ${p.ai_summary?`<span class="muted">${esc(p.ai_summary)}</span>`:''} <a href="${p.link}" target="_blank">Telegramda ochish ↗</a></div></div></div>`;
+  }).join('') || '<div class="muted">Post topilmadi</div>';
+}
+let qT; $('pQ').oninput=()=>{clearTimeout(qT);qT=setTimeout(()=>{page=0;loadPosts()},400)};
+$('pCh').onchange=$('pOrder').onchange=()=>{page=0;loadPosts()};
+$('pPrev').onclick=()=>{page--;loadPosts()}; $('pNext').onclick=()=>{page++;loadPosts()};
+
+// AI
+async function loadReports(){
+  if(!channels.length) await loadChannels();
+  const r = await api('/api/reports');
+  $('reports').innerHTML = r.map(x=>`<div class="card"><div class="muted">${esc(x.created_at)} UTC · <b>${esc(x.channel_title||'Umumiy hisobot')}</b></div><div class="report">${md(x.content)}</div></div>`).join('');
+}
+$('repBtn').onclick = e => busy(e.target, async()=>{ toast('🧠 Hisobot tayyorlanmoqda (30–60 soniya)...');
+  await api('/api/report',{method:'POST',body:{channel_id:$('rCh').value?+$('rCh').value:null}}); await loadReports(); toast('✅ Hisobot tayyor va Sheets ga yozildi'); });
+$('clsBtn').onclick = e => busy(e.target, async()=>{ toast('AI tasniflamoqda...'); const r=await api('/api/classify',{method:'POST'}); toast(`✅ ${r.done} ta post tasniflandi`); });
+$('askForm').onsubmit = e => { e.preventDefault(); busy(e.submitter, async()=>{ $('answer').textContent='⏳ ...';
+  const r=await api('/api/ask',{method:'POST',body:{question:$('askQ').value, channel_id:$('rCh').value?+$('rCh').value:null}}); $('answer').innerHTML=md(r.answer); }); };
+
+// Telegram login
+const tgDone = r => { if(r.need_password){ $('tgCodeF').classList.add('hidden'); $('tgPassF').classList.remove('hidden'); toast('2FA parolni kiriting'); return; }
+  toast('✅ Kirildi: '+r.name); $('tgLogin').classList.add('hidden'); loadStatus(); };
+$('tgPhoneF').onsubmit = e => { e.preventDefault(); busy(e.submitter, async()=>{ await api('/api/tg/send-code',{method:'POST',body:{phone:$('tgPhone').value}});
+  $('tgCodeF').classList.remove('hidden'); toast('Kod Telegram ilovangizga yuborildi'); $('tgCode').focus(); }); };
+$('tgCodeF').onsubmit = e => { e.preventDefault(); busy(e.submitter, async()=>tgDone(await api('/api/tg/sign-in',{method:'POST',body:{code:$('tgCode').value}}))); };
+$('tgPassF').onsubmit = e => { e.preventDefault(); busy(e.submitter, async()=>tgDone(await api('/api/tg/sign-in',{method:'POST',body:{password:$('tgPass').value}}))); };
+
+// header
+$('syncAll').onclick = e => busy(e.target, async()=>{ await api('/api/sync',{method:'POST',body:{}}); toast('🔄 Yuklash boshlandi'); wasRunning=true; });
+$('exportBtn').onclick = e => busy(e.target, async()=>{ const r=await api('/api/export',{method:'POST'}); toast(`✅ Sheets: ${r.posts} ta post, ${r.channels} ta kanal`); });
+$('logout').onclick = async()=>{ await api('/api/logout',{method:'POST'}); location='/login'; };
+loadStatus(); loadChannels();
+</script>
+</body>
+</html>

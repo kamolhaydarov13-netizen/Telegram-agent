@@ -1,0 +1,11 @@
+<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kanal agenti — kirish</title><link rel="stylesheet" href="/static/style.css"></head>
+<body><main style="max-width:360px;margin-top:12vh"><div class="card">
+<h2 style="margin-top:0">📡 Kanal agenti</h2>
+<form id="f"><p><input id="u" placeholder="Login" style="width:100%" autocomplete="username"></p>
+<p><input id="p" type="password" placeholder="Parol" style="width:100%" autocomplete="current-password"></p>
+<button class="btn" style="width:100%">Kirish</button><p id="e" class="bad"></p></form></div></main>
+<script>
+f.onsubmit=async e=>{e.preventDefault();const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u.value,password:p.value})});
+if(r.ok)location='/';else document.getElementById('e').textContent=(await r.json()).detail}
+</script></body></html>
